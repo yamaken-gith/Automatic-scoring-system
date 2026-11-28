@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>自動採点マークシートテスト（0-9数字入力式）</title>
+    <title>マークシート自動採点システム</title>
     <!-- Tailwind CSS の読み込み -->
     <script src="https://cdn.tailwindcss.com"></script>
     <!-- Google Fonts (Inter & Noto Sans JP) -->
@@ -168,7 +168,7 @@
                     <p id="confirm-timelimit-text" class="text-xs text-slate-300"></p>
                 </div>
 
-                <!-- 大問ごとのプレビューエリア -->
+                <!-- 問題ごとのプレビューエリア -->
                 <div class="p-4 sm:p-6 space-y-4">
                     <div class="flex items-center justify-between border-b border-slate-100 pb-3">
                         <span class="text-xs sm:text-sm font-bold text-slate-600">出題構成・配点確認</span>
@@ -180,7 +180,7 @@
                     </div>
 
                     <div id="confirm-sections-list" class="space-y-4">
-                        <!-- JSで大問ごとの解答番号・正答番号・配点点数を描画 -->
+                        <!-- JSで問題ごとの解答番号・正答番号・配点点数を描画 -->
                     </div>
                 </div>
 
@@ -280,9 +280,9 @@
                 </span>
             </div>
 
-            <!-- スマホ(Gboard等)の3×3数字キーボードと連携するための隠し入力欄 -->
+            <!-- スマホ(Gboard等)の3×3数字キーボードと連携するための隠し入力欄（画面中央配置で強制スクロールを防止） -->
             <input type="tel" id="keyboard-bridge" inputmode="numeric" autocomplete="off"
-                class="fixed top-0 left-0 w-px h-px opacity-0 pointer-events-none"
+                class="fixed top-1/2 left-1/2 w-px h-px opacity-0 pointer-events-none"
                 oninput="handleKeyboardBridgeInput(event)"
                 onkeydown="handleKeyboardBridgeKeyDown(event)"
                 onblur="handleKeyboardBridgeBlur()">
@@ -356,7 +356,7 @@
                         </button>
                     </div>
                     <div id="result-section-scores" class="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
-                        <!-- JSで大問ごとのスコアカードを描画 -->
+                        <!-- JSで問題ごとのスコアカードを描画 -->
                     </div>
                 </div>
             </div>
@@ -439,6 +439,8 @@
             focusedIndex: 0,
             isKeyboardActive: false,
             timerInterval: null,
+            startTime: null,
+            endTime: null,
             remainingSeconds: 0,
             elapsedSeconds: 0,
             isFinished: false,
@@ -543,7 +545,7 @@
         }
 
         /**
-         * 正解文字列をカンマ（, / ， / 、）で大問ごとに分割して抽出する
+         * 正解文字列をカンマ（, / ， / 、）で問題ごとに分割して抽出する
          */
         function parseAnswerSections(rawStr) {
             const normalized = rawStr
@@ -563,9 +565,10 @@
 
         /**
          * 配点文字列を数値配列に変換する
-         * - 1桁連続入力（例: "555555555" や大問区切り "555555555,666666667"）
+         * - 1桁連続入力（例: "555555555" や問題区切り "555555555,666666667"）
          * - 2桁以上のスペース・カンマ区切り（例: "10 10 5 15" や "10,"）
-         * の両方を自動判別する
+         * - 単一数値入力（例: "10" や "5" で全問同じ配点）
+         * を自動判別する
          */
         function parsePointsList(rawStr, questionCount, sectionLengths) {
             const normalized = rawStr
@@ -580,7 +583,7 @@
             // 数字以外の文字が含まれている場合
             if (/[^0-9]/.test(normalized)) {
                 const tokens = normalized.match(/\d+/g) || [];
-                // 大問ごとにカンマ区切りされた1桁連続入力（例: "555555555,666666667"）の自動判定
+                // 問題ごとにカンマ区切りされた1桁連続入力（例: "555555555,666666667"）の自動判定
                 if (
                     sectionLengths.length > 1 &&
                     tokens.length === sectionLengths.length &&
@@ -592,15 +595,19 @@
                 return tokens.map(n => parseInt(n, 10));
             }
 
-            // 純粋な数字の塊のみの場合：問題数が1問ならそのまま1つの数値、複数問なら1桁ずつ分割
+            // 純粋な数字の塊のみの場合
             if (questionCount === 1) {
+                return [parseInt(normalized, 10)];
+            }
+            // 問題数より短い2〜3桁の数値1つ（例: 10問テストで「10」とだけ入力）は全問同じ配点として扱う
+            if (normalized.length < questionCount && normalized.length <= 3 && parseInt(normalized, 10) >= 10) {
                 return [parseInt(normalized, 10)];
             }
             return normalized.split('').map(d => parseInt(d, 10));
         }
 
         /**
-         * 一括入力欄から大問・問題・正解・配点を自動生成
+         * 一括入力欄から問題・正解・配点を自動生成
          */
         function parseBulkInputs() {
             const rawAnswers = document.getElementById('bulk-answers').value;
@@ -754,7 +761,7 @@
                 toggleBtn.classList.add('bg-slate-50', 'text-slate-700', 'border-slate-300');
             }
 
-            // 大問ごとの「解答番号 / 正答番号 / 配点点数」テーブル描画
+            // 問題ごとの「解答番号 / 正答番号 / 配点点数」テーブル描画
             const container = document.getElementById('confirm-sections-list');
             container.innerHTML = '';
 
@@ -886,13 +893,18 @@
             clearInterval(waitingSession.interval);
             waitingSession.interval = null;
 
-            // セッション初期化
+            const totalLimitSeconds = (appState.minutes * 60) + appState.seconds;
+            const now = Date.now();
+
+            // セッション初期化（実時間ベースでタイマーを管理）
             testSession = {
                 userAnswers: new Array(appState.questions.length).fill(''),
                 focusedIndex: 0,
                 isKeyboardActive: false,
                 timerInterval: null,
-                remainingSeconds: (appState.minutes * 60) + appState.seconds,
+                startTime: now,
+                endTime: now + (totalLimitSeconds * 1000),
+                remainingSeconds: totalLimitSeconds,
                 elapsedSeconds: 0,
                 isFinished: false,
                 lastSummaryText: ''
@@ -907,7 +919,7 @@
             updateTestProgress();
 
             // 制限時間0秒のケース
-            if (appState.timeLimitMode === 'limited' && testSession.remainingSeconds <= 0) {
+            if (appState.timeLimitMode === 'limited' && totalLimitSeconds <= 0) {
                 updateTimerDisplay();
                 setTimeout(() => finishTest('timeout'), 150);
                 return;
@@ -917,7 +929,7 @@
         }
 
         /**
-         * マークシート形式の解答行を描画：(1) ⓪①②③④⑤⑥⑦⑧⑨（大問区切りヘッダー付き）
+         * マークシート形式の解答行を描画：(1) ⓪①②③④⑤⑥⑦⑧⑨（問題区切りヘッダー付き）
          */
         function renderAnswerSheet() {
             const list = document.getElementById('answer-sheet-list');
@@ -977,7 +989,12 @@
             const current = testSession.userAnswers[index];
             const nextVal = (current === digit) ? '' : digit;
             setAnswerDigit(index, nextVal);
+            testSession.focusedIndex = index;
             updateRowHighlight(index);
+            if (testSession.isKeyboardActive) {
+                document.getElementById('focused-q-num').textContent = index + 1;
+                syncKeyboardBridgeValue();
+            }
         }
 
         /**
@@ -993,10 +1010,11 @@
             badge.classList.remove('hidden');
 
             const bridge = document.getElementById('keyboard-bridge');
-            // Android Gboard等でBackspaceを確実に検知するため、常に1文字セットしておく
             syncKeyboardBridgeValue();
             bridge.focus({ preventScroll: true });
-            bridge.setSelectionRange(bridge.value.length, bridge.value.length);
+            try {
+                bridge.setSelectionRange(bridge.value.length, bridge.value.length);
+            } catch (_) {}
 
             // 対象行が見えるようにスムーズスクロール
             const row = document.getElementById(`q-row-${index}`);
@@ -1029,10 +1047,8 @@
             // 文字が消された（Backspace押下）場合
             if (rawVal.length === 0) {
                 if (testSession.userAnswers[idx] !== '') {
-                    // 現在の問題の解答を取り消す
                     setAnswerDigit(idx, '');
                 } else if (idx > 0) {
-                    // 既に未解答なら前の問題に戻る
                     testSession.focusedIndex = idx - 1;
                     updateRowHighlight(testSession.focusedIndex);
                     document.getElementById('focused-q-num').textContent = testSession.focusedIndex + 1;
@@ -1065,7 +1081,21 @@
             if (testSession.isFinished) return;
             const idx = testSession.focusedIndex;
 
-            if (e.key === 'ArrowDown' || e.key === 'Enter') {
+            if (e.key === 'Backspace' || e.key === 'Delete') {
+                e.preventDefault();
+                if (testSession.userAnswers[idx] !== '') {
+                    setAnswerDigit(idx, '');
+                } else if (idx > 0) {
+                    testSession.focusedIndex = idx - 1;
+                    updateRowHighlight(testSession.focusedIndex);
+                    document.getElementById('focused-q-num').textContent = testSession.focusedIndex + 1;
+                    const prevRow = document.getElementById(`q-row-${testSession.focusedIndex}`);
+                    if (prevRow) {
+                        prevRow.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+                    }
+                }
+                syncKeyboardBridgeValue();
+            } else if (e.key === 'ArrowDown' || e.key === 'Enter') {
                 e.preventDefault();
                 if (idx + 1 < appState.questions.length) {
                     activateKeyboardFor(idx + 1);
@@ -1169,26 +1199,29 @@
         }
 
         /**
-         * タイマー制御
+         * タイマー制御（スマホスリープ等に強い時刻差分ベース）
          */
         function startTimer() {
             updateTimerDisplay();
             testSession.timerInterval = setInterval(() => {
                 if (testSession.isFinished) return;
 
-                testSession.elapsedSeconds++;
+                const now = Date.now();
+                testSession.elapsedSeconds = Math.max(0, Math.floor((now - testSession.startTime) / 1000));
 
                 if (appState.timeLimitMode === 'limited') {
-                    testSession.remainingSeconds--;
+                    const remainMs = testSession.endTime - now;
+                    testSession.remainingSeconds = Math.max(0, Math.ceil(remainMs / 1000));
                     updateTimerDisplay();
 
-                    if (testSession.remainingSeconds <= 0) {
+                    if (remainMs <= 0) {
+                        testSession.elapsedSeconds = Math.round((testSession.endTime - testSession.startTime) / 1000);
                         finishTest('timeout');
                     }
                 } else {
                     updateTimerDisplay();
                 }
-            }, 1000);
+            }, 250);
         }
 
         function updateTimerDisplay() {
@@ -1252,7 +1285,7 @@
             let maxScore = 0;
             let correctCount = 0;
 
-            // 大問ごとの集計マップを初期化
+            // 問題ごとの集計マップを初期化
             const sectionResults = appState.sections.map(sec => ({
                 sectionNum: sec.sectionNum,
                 startNum: sec.startIdx + 1,
@@ -1422,12 +1455,24 @@
         }
 
         /**
-         * 結果テキストのクリップボードコピー（iFrame対応のためexecCommandを使用）
+         * 結果テキストのクリップボードコピー
          */
         function copyResultSummary() {
             if (!testSession.lastSummaryText) return;
+            const text = testSession.lastSummaryText;
+
+            if (navigator.clipboard && navigator.clipboard.writeText) {
+                navigator.clipboard.writeText(text)
+                    .then(() => showToast('結果を出力（コピー）しました', 'success'))
+                    .catch(() => fallbackCopyText(text));
+            } else {
+                fallbackCopyText(text);
+            }
+        }
+
+        function fallbackCopyText(text) {
             const textarea = document.createElement('textarea');
-            textarea.value = testSession.lastSummaryText;
+            textarea.value = text;
             textarea.style.position = 'fixed';
             textarea.style.opacity = '0';
             document.body.appendChild(textarea);
