@@ -1,0 +1,1463 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>自動採点マークシートテスト（0-9数字入力式）</title>
+    <!-- Tailwind CSS の読み込み -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts (Inter & Noto Sans JP) -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Noto+Sans+JP:wght@400;500;700&display=swap" rel="stylesheet">
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['"Inter"', '"Noto Sans JP"', 'sans-serif'],
+                    }
+                }
+            }
+        }
+    </script>
+</head>
+<body class="bg-slate-50 text-slate-800 min-h-screen flex flex-col antialiased selection:bg-blue-200 selection:text-blue-900">
+
+    <!-- シンプルなヘッダー -->
+    <header class="bg-white border-b border-slate-200 sticky top-0 z-30 shadow-xs">
+        <div class="max-w-4xl mx-auto px-4 sm:px-6 h-14 flex items-center justify-between">
+            <div class="flex items-center gap-2.5">
+                <div class="w-8 h-8 rounded-lg bg-blue-600 text-white flex items-center justify-center font-bold text-sm shadow-xs">
+                    0-9
+                </div>
+                <h1 class="font-bold text-slate-800 text-base sm:text-lg leading-tight">マークシート自動採点システム</h1>
+            </div>
+            <span class="text-xs text-slate-400 hidden sm:inline">一括登録・タイマー・スクショ対応</span>
+        </div>
+    </header>
+
+    <!-- 通知トースト（alertの代替） -->
+    <div id="toast-container" class="fixed bottom-5 right-5 z-50 flex flex-col gap-2 pointer-events-none"></div>
+
+    <!-- メインコンテンツ領域 -->
+    <main class="flex-grow max-w-4xl w-full mx-auto px-4 sm:px-6 py-5 sm:py-8">
+
+        <!-- =========================================================
+             1. 設定モード (Settings View)
+             ========================================================= -->
+        <section id="view-settings" class="space-y-5">
+
+            <!-- テスト基本・制限時間設定 -->
+            <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-5 sm:p-6 space-y-5">
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-5">
+                    <!-- テスト名 -->
+                    <div>
+                        <label for="test-title" class="block text-sm font-bold text-slate-700 mb-1.5">テスト名（任意）</label>
+                        <input type="text" id="test-title" placeholder="例：第1回 小テスト"
+                            class="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-sm focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 transition">
+                    </div>
+
+                    <!-- 制限時間設定 -->
+                    <div>
+                        <label class="block text-sm font-bold text-slate-700 mb-1.5">制限時間</label>
+                        <div class="flex flex-wrap items-center gap-2.5 mb-2.5">
+                            <label class="inline-flex items-center gap-2 cursor-pointer bg-slate-50 border border-slate-200 px-3 py-1.5 rounded-xl hover:bg-blue-50/50 transition">
+                                <input type="radio" name="time-limit-mode" value="limited" checked onchange="toggleTimeLimitMode()" class="w-4 h-4 text-blue-600 focus:ring-blue-500">
+                                <span class="text-sm font-medium text-slate-700">あり</span>
+                            </label>
+                            <label class="inline-flex items-center gap-2 cursor-pointer bg-slate-50 border border-slate-200 px-3 py-1.5 rounded-xl hover:bg-blue-50/50 transition">
+                                <input type="radio" name="time-limit-mode" value="unlimited" onchange="toggleTimeLimitMode()" class="w-4 h-4 text-blue-600 focus:ring-blue-500">
+                                <span class="text-sm font-medium text-slate-700">なし</span>
+                            </label>
+
+                            <!-- 分・秒入力 -->
+                            <div id="time-limit-inputs" class="flex items-center gap-1.5 ml-auto">
+                                <input type="number" id="time-minutes" min="0" max="999" value="5" oninput="handleTimeInput()"
+                                    class="w-16 px-2 py-1.5 bg-slate-50 border border-slate-300 rounded-lg text-center font-bold text-sm text-slate-800 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500">
+                                <span class="text-xs font-medium text-slate-600">分</span>
+                                <input type="number" id="time-seconds" min="0" max="59" value="0" oninput="handleTimeInput()"
+                                    class="w-16 px-2 py-1.5 bg-slate-50 border border-slate-300 rounded-lg text-center font-bold text-sm text-slate-800 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500">
+                                <span class="text-xs font-medium text-slate-600">秒</span>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 予約開始（待機時間）設定 -->
+                <div class="pt-4 border-t border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div>
+                        <label for="delay-minutes" class="block text-sm font-bold text-slate-700">開始予約（待機時間）</label>
+                        <p class="text-xs text-slate-500">スタートボタンを押してから何分後にテストを開始するか設定できます（0分ですぐ開始）</p>
+                    </div>
+                    <div class="flex items-center gap-2 shrink-0">
+                        <input type="number" id="delay-minutes" min="0" max="999" value="0" oninput="handleDelayInput()"
+                            class="w-20 px-2.5 py-2 bg-slate-50 border border-slate-300 rounded-xl text-center font-bold text-sm text-slate-800 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500">
+                        <span class="text-sm font-medium text-slate-700">分後に開始</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 正解・配点の一括入力カード -->
+            <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-5 sm:p-6 space-y-5">
+                <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 pb-4">
+                    <div>
+                        <h2 class="text-base sm:text-lg font-bold text-slate-800 flex items-center gap-2">
+                            <span class="w-1.5 h-5 bg-blue-600 rounded-full inline-block"></span>
+                            正解・配点の一括登録
+                        </h2>
+                        <p class="text-xs text-slate-500 mt-0.5">正解にカンマ <code class="bg-slate-100 px-1 rounded font-mono text-slate-700">,</code> を入れると問題ごとに分割できます（例：<span class="font-mono">344687987,789456344</span>）</p>
+                    </div>
+                    <!-- リアルタイム集計バッジ -->
+                    <div class="flex items-center gap-3 bg-slate-100 px-3.5 py-2 rounded-xl self-start sm:self-auto shrink-0">
+                        <div class="text-xs text-slate-600">問題: <strong id="summary-sections" class="text-base text-slate-900">0</strong></div>
+                        <div class="h-4 w-px bg-slate-300"></div>
+                        <div class="text-xs text-slate-600">計 <strong id="summary-count" class="text-base text-slate-900">0</strong> 問</div>
+                        <div class="h-4 w-px bg-slate-300"></div>
+                        <div class="text-xs text-slate-600">満点: <strong id="summary-total-points" class="text-base text-blue-600">0</strong> 点</div>
+                    </div>
+                </div>
+
+                <!-- 正解入力 -->
+                <div>
+                    <div class="flex items-center justify-between mb-1.5">
+                        <label for="bulk-answers" class="text-sm font-bold text-slate-700">正解（0〜9の数字を連続入力 ／ <code class="text-blue-600">,</code> で問題に区切り）</label>
+                        <span id="answers-length-badge" class="text-xs font-mono font-semibold text-slate-500 bg-slate-100 px-2 py-0.5 rounded-md">0 問</span>
+                    </div>
+                    <textarea id="bulk-answers" rows="2" oninput="parseBulkInputs()"
+                        placeholder="例：344687987,789456344"
+                        class="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-300 rounded-xl font-mono text-base tracking-widest focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 transition"></textarea>
+                </div>
+
+                <!-- 配点入力 -->
+                <div>
+                    <div class="flex items-center justify-between mb-1.5">
+                        <label for="bulk-points" class="text-sm font-bold text-slate-700">配点（1桁は連続入力 ／ 2桁以上はスペース・カンマ区切り）</label>
+                        <span id="points-length-badge" class="text-xs font-mono font-semibold text-slate-500 bg-slate-100 px-2 py-0.5 rounded-md">0 問分</span>
+                    </div>
+                    <textarea id="bulk-points" rows="2" oninput="parseBulkInputs()"
+                        placeholder="例：555555555,666666667 または 10 10 5 15（※空欄なら全問1点、1つだけ入力で全問その点数）"
+                        class="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-300 rounded-xl font-mono text-base tracking-widest focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 transition"></textarea>
+                    <p id="bulk-status-msg" class="text-xs mt-1.5 hidden"></p>
+                </div>
+
+                <!-- 確認画面へ進むボタン -->
+                <div class="pt-3 flex flex-col items-center">
+                    <button type="button" id="btn-go-confirm" onclick="goToConfirmView()"
+                        class="w-full sm:w-80 py-3.5 px-8 bg-blue-600 hover:bg-blue-700 active:scale-[0.99] text-white font-bold text-base sm:text-lg rounded-2xl shadow-lg shadow-blue-600/20 transition flex items-center justify-center gap-2">
+                        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
+                        <span>設定内容を確認する</span>
+                    </button>
+                    <p id="start-validation-msg" class="text-xs text-red-500 font-medium mt-2 hidden"></p>
+                </div>
+            </div>
+        </section>
+
+
+        <!-- =========================================================
+             1.5. テスト開始前の設定確認モード (Confirm View)
+             ========================================================= -->
+        <section id="view-confirm" class="hidden space-y-5">
+            <div class="bg-white rounded-2xl shadow-md border border-slate-200 overflow-hidden">
+                <!-- ヘッダー概要 -->
+                <div class="bg-slate-900 text-white px-5 py-6 text-center space-y-1.5">
+                    <span class="inline-block px-2.5 py-0.5 bg-white/15 rounded-full text-[11px] font-semibold">テスト設定の確認</span>
+                    <h2 id="confirm-test-title" class="text-xl sm:text-2xl font-bold tracking-tight">テスト名</h2>
+                    <p class="text-base sm:text-lg font-bold text-blue-300">（<span id="confirm-total-points">0</span>点）</p>
+                    <p id="confirm-schedule-text" class="text-xs sm:text-sm text-amber-300 font-semibold pt-1"></p>
+                    <p id="confirm-timelimit-text" class="text-xs text-slate-300"></p>
+                </div>
+
+                <!-- 大問ごとのプレビューエリア -->
+                <div class="p-4 sm:p-6 space-y-4">
+                    <div class="flex items-center justify-between border-b border-slate-100 pb-3">
+                        <span class="text-xs sm:text-sm font-bold text-slate-600">出題構成・配点確認</span>
+                        <button type="button" id="btn-toggle-answers" onclick="toggleConfirmAnswers()"
+                            class="px-3.5 py-1.5 rounded-xl text-xs font-bold border border-slate-300 bg-slate-50 hover:bg-slate-100 text-slate-700 transition flex items-center gap-1.5">
+                            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13.875 18.825A10.05 10.05 0 0112 19c-4.478 0-8.268-2.943-9.543-7a9.97 9.97 0 011.563-3.029m5.858.908a3 3 0 114.243 4.243M9.878 9.878l4.242 4.242M9.88 9.88l-3.29-3.29m7.532 7.532l3.29 3.29M3 3l3.59 3.59m0 0A9.953 9.953 0 0112 5c4.478 0 8.268 2.943 9.543 7a10.025 10.025 0 01-4.132 5.411m0 0L21 21"></path></svg>
+                            <span id="toggle-answers-label">正答を隠す</span>
+                        </button>
+                    </div>
+
+                    <div id="confirm-sections-list" class="space-y-4">
+                        <!-- JSで大問ごとの解答番号・正答番号・配点点数を描画 -->
+                    </div>
+                </div>
+
+                <!-- スタート・戻るボタン -->
+                <div class="px-5 py-5 bg-slate-50 border-t border-slate-200 flex flex-col sm:flex-row items-center justify-center gap-3">
+                    <button type="button" onclick="backToSettings()"
+                        class="w-full sm:w-auto px-6 py-3.5 bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 font-bold text-sm sm:text-base rounded-2xl transition">
+                        ← 設定を修正する
+                    </button>
+                    <button type="button" onclick="handleStartButtonClick()"
+                        class="w-full sm:w-72 py-3.5 px-8 bg-blue-600 hover:bg-blue-700 active:scale-[0.99] text-white font-bold text-base sm:text-lg rounded-2xl shadow-lg shadow-blue-600/25 transition flex items-center justify-center gap-2">
+                        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M14.752 11.168l-3.197-2.132A1 1 0 0010 9.87v4.263a1 1 0 001.555.832l3.197-2.132a1 1 0 000-1.664z"></path><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
+                        <span>スタート</span>
+                    </button>
+                </div>
+            </div>
+        </section>
+
+
+        <!-- =========================================================
+             1.8. 予約開始 待機モード (Waiting View)
+             ========================================================= -->
+        <section id="view-waiting" class="hidden">
+            <div class="bg-white rounded-2xl shadow-md border border-slate-200 p-6 sm:p-10 text-center space-y-6 max-w-lg mx-auto">
+                <div class="inline-flex items-center gap-2 px-3 py-1 bg-amber-100 text-amber-800 rounded-full text-xs font-bold">
+                    <span class="w-2 h-2 bg-amber-500 rounded-full animate-ping"></span>
+                    テスト開始まで待機中
+                </div>
+
+                <div>
+                    <h2 id="waiting-test-title" class="text-xl font-bold text-slate-800">テスト名</h2>
+                    <p class="text-xs text-slate-500 mt-1">開始時刻：<strong id="waiting-target-time" class="text-slate-700 font-mono">00:00:00</strong></p>
+                </div>
+
+                <div class="bg-slate-900 text-white rounded-2xl py-6 px-4 shadow-inner">
+                    <div class="text-xs text-slate-400 font-semibold mb-1">テスト開始まで あと</div>
+                    <div id="waiting-countdown" class="text-5xl sm:text-6xl font-mono font-extrabold tracking-wider tabular-nums text-blue-400">
+                        00:00
+                    </div>
+                </div>
+
+                <p class="text-xs text-slate-500">カウントダウンが 00:00 になると自動でテストが始まります。</p>
+
+                <div class="flex flex-col sm:flex-row items-center justify-center gap-3 pt-2">
+                    <button type="button" onclick="cancelWaiting()"
+                        class="w-full sm:w-auto px-5 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-sm rounded-xl transition">
+                        待機をキャンセル
+                    </button>
+                    <button type="button" onclick="startTestNowFromWaiting()"
+                        class="w-full sm:w-auto px-6 py-2.5 bg-blue-600 hover:bg-blue-700 text-white font-bold text-sm rounded-xl shadow-sm transition">
+                        今すぐ開始する
+                    </button>
+                </div>
+            </div>
+        </section>
+
+
+        <!-- =========================================================
+             2. テスト解答モード (Test Execution View)
+             ========================================================= -->
+        <section id="view-test" class="hidden space-y-5">
+
+            <!-- 上部固定タイマー＆進捗バー -->
+            <div class="bg-white rounded-2xl shadow-md border border-slate-200 p-4 sticky top-16 z-20">
+                <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div>
+                        <div class="flex items-center gap-2">
+                            <span class="px-2 py-0.5 bg-blue-100 text-blue-700 text-xs font-bold rounded-md">解答中</span>
+                            <h2 id="active-test-title" class="text-base font-bold text-slate-800">マークシートテスト</h2>
+                        </div>
+                        <p class="text-xs text-slate-500 mt-1">
+                            解答済み: <strong id="answered-count" class="text-blue-600">0</strong> / <span id="total-test-questions">0</span> 問
+                        </p>
+                    </div>
+
+                    <!-- タイマー表示 -->
+                    <div id="timer-box" class="flex items-center gap-3 bg-slate-900 text-white px-4 py-2.5 rounded-xl shadow-inner self-start sm:self-auto">
+                        <svg class="w-5 h-5 text-blue-400 animate-pulse" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
+                        <div>
+                            <div id="timer-label" class="text-[10px] uppercase tracking-wider text-slate-400 font-semibold">残り時間</div>
+                            <div id="timer-display" class="text-2xl font-mono font-bold tracking-wider tabular-nums leading-none mt-0.5">05:00</div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 進捗バー -->
+                <div class="w-full bg-slate-100 h-1.5 rounded-full mt-3 overflow-hidden">
+                    <div id="test-progress-bar" class="bg-blue-600 h-full transition-all duration-200" style="width: 0%"></div>
+                </div>
+            </div>
+
+            <!-- 操作ガイド（シンプル1行） -->
+            <div class="bg-blue-50/80 border border-blue-100 rounded-xl px-3.5 py-2.5 text-xs text-blue-900 flex flex-wrap items-center justify-between gap-2">
+                <span>数字を直接タップ（再タップで取消） ／ <strong>問題番号をタップ</strong>でキーボード(3×3)入力・取消</span>
+                <span id="keyboard-mode-badge" class="hidden px-2 py-0.5 bg-blue-600 text-white rounded-md font-bold text-[11px]">
+                    キーボード入力中: (<span id="focused-q-num">1</span>)
+                </span>
+            </div>
+
+            <!-- スマホ(Gboard等)の3×3数字キーボードと連携するための隠し入力欄 -->
+            <input type="tel" id="keyboard-bridge" inputmode="numeric" autocomplete="off"
+                class="fixed top-0 left-0 w-px h-px opacity-0 pointer-events-none"
+                oninput="handleKeyboardBridgeInput(event)"
+                onkeydown="handleKeyboardBridgeKeyDown(event)"
+                onblur="handleKeyboardBridgeBlur()">
+
+            <!-- マークシート解答リスト：(1) ⓪①②③④⑤⑥⑦⑧⑨ 形式 -->
+            <div id="answer-sheet-list" class="bg-white rounded-2xl shadow-sm border border-slate-200 divide-y divide-slate-100 overflow-hidden">
+                <!-- JSで動的に問題行を生成 -->
+            </div>
+
+            <!-- テスト終了ボタン -->
+            <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-4 sm:p-5 flex flex-col sm:flex-row items-center justify-between gap-3 mt-6">
+                <button type="button" onclick="confirmAbortTest()" class="text-sm text-slate-500 hover:text-slate-800 font-medium px-4 py-2 rounded-lg hover:bg-slate-100 transition">
+                    ← 設定へ戻る
+                </button>
+                <button type="button" onclick="finishTest('manual')"
+                    class="w-full sm:w-auto py-3 px-10 bg-emerald-600 hover:bg-emerald-700 active:scale-[0.99] text-white font-bold text-base rounded-xl shadow-md shadow-emerald-600/20 transition flex items-center justify-center gap-2">
+                    <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
+                    <span>終了（採点する）</span>
+                </button>
+            </div>
+        </section>
+
+
+        <!-- =========================================================
+             3. 採点・結果表示モード (Results View - スクショ1枚完結設計)
+             ========================================================= -->
+        <section id="view-results" class="hidden space-y-5">
+
+            <!-- スクリーンショット用 完結型リザルトカード -->
+            <div id="screenshot-card" class="bg-white rounded-2xl shadow-md border border-slate-200 overflow-hidden">
+                <!-- スコア・時間・正答率ヘッダー -->
+                <div class="bg-gradient-to-br from-blue-600 to-indigo-700 px-5 py-6 text-white text-center">
+                    <div class="flex items-center justify-center gap-2 mb-1.5">
+                        <span id="result-reason-badge" class="px-2.5 py-0.5 bg-white/20 backdrop-blur-xs rounded-full text-[11px] font-semibold">
+                            終了ボタンによる提出
+                        </span>
+                        <span id="result-date" class="text-[11px] opacity-80 font-mono"></span>
+                    </div>
+                    <h2 id="result-test-title" class="text-base sm:text-lg font-bold opacity-95">テスト結果</h2>
+
+                    <!-- メイン点数 -->
+                    <div class="flex items-baseline justify-center gap-1.5 my-2">
+                        <span id="result-score" class="text-5xl sm:text-6xl font-extrabold tracking-tight">0</span>
+                        <span class="text-lg sm:text-xl font-semibold opacity-85">/ <span id="result-max-score">0</span> 点</span>
+                    </div>
+
+                    <!-- 正答率・正解数・解答時間 -->
+                    <div class="grid grid-cols-3 gap-2 max-w-md mx-auto mt-4 pt-3.5 border-t border-white/20">
+                        <div>
+                            <span class="block text-[11px] opacity-75">正答率</span>
+                            <strong id="result-accuracy" class="text-base sm:text-lg font-bold">0.0%</strong>
+                        </div>
+                        <div class="border-x border-white/20">
+                            <span class="block text-[11px] opacity-75">正解数</span>
+                            <strong class="text-base sm:text-lg font-bold"><span id="result-correct-count">0</span>/<span id="result-total-count">0</span></strong>
+                        </div>
+                        <div>
+                            <span class="block text-[11px] opacity-75">解答時間</span>
+                            <strong id="result-elapsed-time" class="text-base sm:text-lg font-bold">0秒</strong>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 問題ごとの点数エリア（スクショ1枚にすっきり収まる設計） -->
+                <div class="p-4 sm:p-5 bg-white">
+                    <div class="flex items-center justify-between gap-2 mb-3">
+                        <h3 class="text-xs font-bold text-slate-600">問題ごとの点数</h3>
+                        <button type="button" onclick="copyResultSummary()" class="text-xs text-blue-600 hover:text-blue-800 hover:bg-blue-50 px-2.5 py-1 rounded-md font-bold transition flex items-center gap-1 border border-blue-200/80">
+                            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z"></path></svg>
+                            結果を出力
+                        </button>
+                    </div>
+                    <div id="result-section-scores" class="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+                        <!-- JSで大問ごとのスコアカードを描画 -->
+                    </div>
+                </div>
+            </div>
+
+            <!-- アクションボタン -->
+            <div class="flex flex-col sm:flex-row items-center justify-center gap-3">
+                <button type="button" onclick="retryTest()" class="w-full sm:w-auto px-6 py-3 bg-blue-600 hover:bg-blue-700 text-white font-bold text-sm sm:text-base rounded-xl shadow-sm transition flex items-center justify-center gap-2">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"></path></svg>
+                    <span>もう一度挑戦する</span>
+                </button>
+                <button type="button" onclick="backToSettings()" class="w-full sm:w-auto px-6 py-3 bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 font-bold text-sm sm:text-base rounded-xl transition flex items-center justify-center gap-2">
+                    <span>設定画面に戻る</span>
+                </button>
+            </div>
+
+            <!-- 詳細確認用アコーディオン（通常は閉じてスクショをスッキリさせる） -->
+            <details class="bg-white rounded-2xl shadow-xs border border-slate-200 overflow-hidden group">
+                <summary class="px-5 py-3.5 text-sm font-bold text-slate-600 cursor-pointer hover:bg-slate-50 flex items-center justify-between list-none">
+                    <span>各問題の解答・正解の詳細を見る</span>
+                    <svg class="w-4 h-4 text-slate-400 transition-transform group-open:rotate-180" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"></path></svg>
+                </summary>
+                <div class="p-3 sm:p-4 border-t border-slate-100 overflow-x-auto">
+                    <table class="w-full text-center border-collapse text-xs">
+                        <thead>
+                            <tr class="bg-slate-100 text-slate-600 text-[11px] border-b border-slate-200">
+                                <th class="py-1.5 px-1.5 w-12">No.</th>
+                                <th class="py-1.5 px-1.5">解答</th>
+                                <th class="py-1.5 px-1.5">正解</th>
+                                <th class="py-1.5 px-1.5 w-12">判定</th>
+                                <th class="py-1.5 px-2 text-right w-20">得点</th>
+                            </tr>
+                        </thead>
+                        <tbody id="results-tbody" class="divide-y divide-slate-100">
+                            <!-- JSで生成 -->
+                        </tbody>
+                    </table>
+                </div>
+            </details>
+        </section>
+
+    </main>
+
+    <!-- 汎用確認ダイアログ（confirm()の代替） -->
+    <div id="modal-confirm" class="fixed inset-0 bg-slate-900/50 backdrop-blur-xs z-50 hidden flex items-center justify-center p-4">
+        <div class="bg-white rounded-2xl max-w-sm w-full p-6 shadow-xl space-y-4">
+            <h3 id="confirm-title" class="font-bold text-lg text-slate-800">確認</h3>
+            <p id="confirm-message" class="text-sm text-slate-600">実行してもよろしいですか？</p>
+            <div class="flex justify-end gap-2 pt-2">
+                <button type="button" onclick="closeModal('modal-confirm')" class="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 text-sm font-bold rounded-xl transition">キャンセル</button>
+                <button type="button" id="confirm-ok-btn" class="px-4 py-2 bg-red-600 hover:bg-red-700 text-white text-sm font-bold rounded-xl transition">実行する</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- JavaScript ロジック -->
+    <script>
+        /**
+         * アプリケーション状態（保存機能なしのシンプル構成）
+         */
+        let appState = {
+            title: '',
+            timeLimitMode: 'limited', // 'limited' | 'unlimited'
+            minutes: 5,
+            seconds: 0,
+            delayMinutes: 0, // 開始予約（何分後に開始するか）
+            hideConfirmAnswers: false, // 確認画面で正答を隠すフラグ
+            sections: [], // { sectionNum: 1, startIdx: 0, endIdx: 8, maxScore: 45 }[]
+            questions: [] // { answer: '3', points: 3, sectionNum: 1 }[]
+        };
+
+        // 予約待機タイマー状態
+        let waitingSession = {
+            interval: null,
+            targetTime: null
+        };
+
+        // テスト実行中のセッション状態
+        let testSession = {
+            userAnswers: [],
+            focusedIndex: 0,
+            isKeyboardActive: false,
+            timerInterval: null,
+            remainingSeconds: 0,
+            elapsedSeconds: 0,
+            isFinished: false,
+            lastSummaryText: ''
+        };
+
+        /**
+         * 初期化処理
+         */
+        window.addEventListener('DOMContentLoaded', () => {
+            parseBulkInputs();
+            // PCキーボードでの直接入力サポート
+            document.addEventListener('keydown', handleGlobalKeyDown);
+        });
+
+        /**
+         * トースト通知表示（alert代替）
+         */
+        function showToast(message, type = 'info') {
+            const container = document.getElementById('toast-container');
+            const toast = document.createElement('div');
+            const bgColors = {
+                info: 'bg-slate-800 text-white',
+                success: 'bg-emerald-600 text-white',
+                error: 'bg-red-600 text-white'
+            };
+            toast.className = `${bgColors[type] || bgColors.info} px-4 py-2.5 rounded-xl shadow-lg text-sm font-medium transition-all duration-300 transform translate-y-2 opacity-0 pointer-events-auto`;
+            toast.textContent = message;
+            container.appendChild(toast);
+
+            requestAnimationFrame(() => {
+                toast.classList.remove('translate-y-2', 'opacity-0');
+            });
+
+            setTimeout(() => {
+                toast.classList.add('opacity-0', 'translate-y-2');
+                setTimeout(() => toast.remove(), 300);
+            }, 2500);
+        }
+
+        /**
+         * カスタム確認ダイアログ（confirm代替）
+         */
+        function showConfirm(title, message, onConfirm) {
+            document.getElementById('confirm-title').textContent = title;
+            document.getElementById('confirm-message').textContent = message;
+            const okBtn = document.getElementById('confirm-ok-btn');
+            okBtn.onclick = () => {
+                closeModal('modal-confirm');
+                onConfirm();
+            };
+            document.getElementById('modal-confirm').classList.remove('hidden');
+        }
+
+        function closeModal(id) {
+            document.getElementById(id).classList.add('hidden');
+        }
+
+        /**
+         * 1. 設定画面：制限時間・一括入力の解析ロジック
+         */
+        function toggleTimeLimitMode() {
+            const selected = document.querySelector('input[name="time-limit-mode"]:checked').value;
+            appState.timeLimitMode = selected;
+            const inputsContainer = document.getElementById('time-limit-inputs');
+            if (selected === 'limited') {
+                inputsContainer.classList.remove('opacity-40', 'pointer-events-none');
+            } else {
+                inputsContainer.classList.add('opacity-40', 'pointer-events-none');
+            }
+        }
+
+        function handleTimeInput() {
+            let mins = parseInt(document.getElementById('time-minutes').value, 10);
+            let secs = parseInt(document.getElementById('time-seconds').value, 10);
+
+            if (isNaN(mins) || mins < 0) mins = 0;
+            if (isNaN(secs) || secs < 0) secs = 0;
+            if (secs > 59) {
+                mins += Math.floor(secs / 60);
+                secs = secs % 60;
+                document.getElementById('time-minutes').value = mins;
+                document.getElementById('time-seconds').value = secs;
+            }
+            appState.minutes = mins;
+            appState.seconds = secs;
+        }
+
+        function handleDelayInput() {
+            let delay = parseInt(document.getElementById('delay-minutes').value, 10);
+            if (isNaN(delay) || delay < 0) delay = 0;
+            appState.delayMinutes = delay;
+        }
+
+        /**
+         * 全角数字を半角に変換し、0〜9以外の文字（括弧・スペース・改行など）を除去する
+         */
+        function extractDigits(str) {
+            return str
+                .replace(/[０-９]/g, s => String.fromCharCode(s.charCodeAt(0) - 0xFEE0))
+                .replace(/[^0-9]/g, '');
+        }
+
+        /**
+         * 正解文字列をカンマ（, / ， / 、）で大問ごとに分割して抽出する
+         */
+        function parseAnswerSections(rawStr) {
+            const normalized = rawStr
+                .replace(/[０-９]/g, s => String.fromCharCode(s.charCodeAt(0) - 0xFEE0))
+                .replace(/[，、]/g, ',');
+
+            const parts = normalized.split(',');
+            const sections = [];
+            parts.forEach(part => {
+                const digits = part.replace(/[^0-9]/g, '');
+                if (digits.length > 0) {
+                    sections.push(digits);
+                }
+            });
+            return sections;
+        }
+
+        /**
+         * 配点文字列を数値配列に変換する
+         * - 1桁連続入力（例: "555555555" や大問区切り "555555555,666666667"）
+         * - 2桁以上のスペース・カンマ区切り（例: "10 10 5 15" や "10,"）
+         * の両方を自動判別する
+         */
+        function parsePointsList(rawStr, questionCount, sectionLengths) {
+            const normalized = rawStr
+                .replace(/[０-９]/g, s => String.fromCharCode(s.charCodeAt(0) - 0xFEE0))
+                .replace(/[，、]/g, ',')
+                .trim()
+                .replace(/^[\(（]+|[\)）]+$/g, '')
+                .trim();
+
+            if (normalized === '') return [];
+
+            // 数字以外の文字が含まれている場合
+            if (/[^0-9]/.test(normalized)) {
+                const tokens = normalized.match(/\d+/g) || [];
+                // 大問ごとにカンマ区切りされた1桁連続入力（例: "555555555,666666667"）の自動判定
+                if (
+                    sectionLengths.length > 1 &&
+                    tokens.length === sectionLengths.length &&
+                    tokens.every((tok, idx) => tok.length === sectionLengths[idx]) &&
+                    questionCount > sectionLengths.length
+                ) {
+                    return tokens.join('').split('').map(d => parseInt(d, 10));
+                }
+                return tokens.map(n => parseInt(n, 10));
+            }
+
+            // 純粋な数字の塊のみの場合：問題数が1問ならそのまま1つの数値、複数問なら1桁ずつ分割
+            if (questionCount === 1) {
+                return [parseInt(normalized, 10)];
+            }
+            return normalized.split('').map(d => parseInt(d, 10));
+        }
+
+        /**
+         * 一括入力欄から大問・問題・正解・配点を自動生成
+         */
+        function parseBulkInputs() {
+            const rawAnswers = document.getElementById('bulk-answers').value;
+            const rawPoints = document.getElementById('bulk-points').value;
+
+            const answerGroups = parseAnswerSections(rawAnswers);
+            const sectionLengths = answerGroups.map(g => g.length);
+            const totalQ = sectionLengths.reduce((a, b) => a + b, 0);
+            const ptsList = parsePointsList(rawPoints, totalQ, sectionLengths);
+
+            document.getElementById('answers-length-badge').textContent = `${totalQ} 問`;
+            document.getElementById('points-length-badge').textContent = `${ptsList.length} 問分`;
+
+            const statusEl = document.getElementById('bulk-status-msg');
+            statusEl.classList.add('hidden');
+
+            const questions = [];
+            const sections = [];
+            let totalPoints = 0;
+
+            if (totalQ > 0) {
+                if (ptsList.length === 0) {
+                    statusEl.textContent = '※ 配点が空欄のため、全問 1点 として登録されます。';
+                    statusEl.className = 'text-xs mt-1.5 text-slate-500';
+                    statusEl.classList.remove('hidden');
+                } else if (ptsList.length === 1 && totalQ > 1) {
+                    statusEl.textContent = `※ 全問 ${ptsList[0]}点 として登録されます。`;
+                    statusEl.className = 'text-xs mt-1.5 text-blue-600 font-medium';
+                    statusEl.classList.remove('hidden');
+                } else if (ptsList.length !== totalQ) {
+                    statusEl.textContent = `⚠ 正解（${totalQ}問）と配点（${ptsList.length}問分）の数が一致していません。※2桁以上の配点はスペースやカンマで区切ってください。`;
+                    statusEl.className = 'text-xs mt-1.5 text-amber-600 font-bold';
+                    statusEl.classList.remove('hidden');
+                } else {
+                    const secNote = answerGroups.length > 1 ? `（問題1〜${answerGroups.length}）` : '';
+                    statusEl.textContent = `✓ ${totalQ}問${secNote}の正解と配点が正しく一致しています。`;
+                    statusEl.className = 'text-xs mt-1.5 text-emerald-600 font-medium';
+                    statusEl.classList.remove('hidden');
+                }
+
+                let globalIdx = 0;
+                answerGroups.forEach((digits, sIdx) => {
+                    const secNum = sIdx + 1;
+                    const startIdx = globalIdx;
+                    let secMaxScore = 0;
+
+                    for (let i = 0; i < digits.length; i++) {
+                        let pt = 1;
+                        if (ptsList.length === 0) {
+                            pt = 1;
+                        } else if (ptsList.length === 1) {
+                            pt = ptsList[0];
+                        } else {
+                            pt = globalIdx < ptsList.length ? ptsList[globalIdx] : 0;
+                        }
+                        questions.push({
+                            answer: digits[i],
+                            points: pt,
+                            sectionNum: secNum
+                        });
+                        secMaxScore += pt;
+                        totalPoints += pt;
+                        globalIdx++;
+                    }
+
+                    sections.push({
+                        sectionNum: secNum,
+                        startIdx: startIdx,
+                        endIdx: globalIdx - 1,
+                        maxScore: secMaxScore
+                    });
+                });
+            }
+
+            appState.questions = questions;
+            appState.sections = sections;
+            document.getElementById('summary-sections').textContent = sections.length;
+            document.getElementById('summary-count').textContent = questions.length;
+            document.getElementById('summary-total-points').textContent = totalPoints;
+        }
+
+        /**
+         * 1.5. テスト開始前の設定確認画面へ遷移
+         */
+        function goToConfirmView() {
+            parseBulkInputs();
+            handleTimeInput();
+            handleDelayInput();
+            appState.title = document.getElementById('test-title').value.trim();
+
+            const msgEl = document.getElementById('start-validation-msg');
+            msgEl.classList.add('hidden');
+
+            if (appState.questions.length === 0) {
+                msgEl.textContent = '※ 正解（0〜9の数字）を1問以上入力してください。';
+                msgEl.classList.remove('hidden');
+                return;
+            }
+
+            const sectionLengths = appState.sections.map(s => s.endIdx - s.startIdx + 1);
+            const ptsList = parsePointsList(document.getElementById('bulk-points').value, appState.questions.length, sectionLengths);
+            if (ptsList.length > 1 && ptsList.length !== appState.questions.length) {
+                msgEl.textContent = `※ 正解（${appState.questions.length}問）と配点（${ptsList.length}問分）の数を揃えてください。`;
+                msgEl.classList.remove('hidden');
+                return;
+            }
+
+            appState.hideConfirmAnswers = false;
+            renderConfirmView();
+            switchView('view-confirm');
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+        }
+
+        function toggleConfirmAnswers() {
+            appState.hideConfirmAnswers = !appState.hideConfirmAnswers;
+            renderConfirmView();
+        }
+
+        function renderConfirmView() {
+            const totalPoints = appState.questions.reduce((sum, q) => sum + q.points, 0);
+            document.getElementById('confirm-test-title').textContent = appState.title || 'マークシートテスト';
+            document.getElementById('confirm-total-points').textContent = totalPoints;
+
+            // 開始予約メッセージ
+            const scheduleEl = document.getElementById('confirm-schedule-text');
+            if (appState.delayMinutes > 0) {
+                scheduleEl.textContent = `開始は下の「スタート」ボタンを押してから ${appState.delayMinutes}分後。`;
+            } else {
+                scheduleEl.textContent = `開始は下の「スタート」ボタンを押してすぐ。`;
+            }
+
+            // 制限時間表示
+            const tlEl = document.getElementById('confirm-timelimit-text');
+            if (appState.timeLimitMode === 'limited') {
+                const totalSec = (appState.minutes * 60) + appState.seconds;
+                tlEl.textContent = `制限時間：${formatSecondsJapanese(totalSec)}`;
+            } else {
+                tlEl.textContent = '制限時間：なし';
+            }
+
+            // 正答隠す／表示ボタンのラベル更新
+            const toggleBtn = document.getElementById('btn-toggle-answers');
+            const toggleLabel = document.getElementById('toggle-answers-label');
+            if (appState.hideConfirmAnswers) {
+                toggleLabel.textContent = '正答を表示';
+                toggleBtn.classList.add('bg-blue-50', 'text-blue-700', 'border-blue-300');
+                toggleBtn.classList.remove('bg-slate-50', 'text-slate-700', 'border-slate-300');
+            } else {
+                toggleLabel.textContent = '正答を隠す';
+                toggleBtn.classList.remove('bg-blue-50', 'text-blue-700', 'border-blue-300');
+                toggleBtn.classList.add('bg-slate-50', 'text-slate-700', 'border-slate-300');
+            }
+
+            // 大問ごとの「解答番号 / 正答番号 / 配点点数」テーブル描画
+            const container = document.getElementById('confirm-sections-list');
+            container.innerHTML = '';
+
+            const CHUNK_SIZE = 10;
+            appState.sections.forEach(sec => {
+                const secQuestions = appState.questions.slice(sec.startIdx, sec.endIdx + 1);
+                let blocksHtml = '';
+
+                for (let offset = 0; offset < secQuestions.length; offset += CHUNK_SIZE) {
+                    const chunk = secQuestions.slice(offset, offset + CHUNK_SIZE);
+                    let numCells = '';
+                    let ansCells = '';
+                    let ptCells = '';
+
+                    // 常に10列分を生成して行間の列ズレを防止
+                    for (let i = 0; i < CHUNK_SIZE; i++) {
+                        if (i < chunk.length) {
+                            const q = chunk[i];
+                            const qNum = sec.startIdx + offset + i + 1;
+                            numCells += `<td class="py-1 px-0.5 text-[11px] sm:text-xs font-bold text-slate-500">${qNum}</td>`;
+                            ansCells += `<td class="py-0.5 px-0.5"><div class="py-0.5 rounded text-xs sm:text-sm font-bold ${appState.hideConfirmAnswers ? 'bg-slate-200 text-slate-400 select-none' : 'bg-blue-50 text-blue-700'}">${appState.hideConfirmAnswers ? '•' : q.answer}</div></td>`;
+                            ptCells += `<td class="py-1 px-0.5 text-[11px] sm:text-xs font-semibold text-slate-700">${q.points}</td>`;
+                        } else {
+                            numCells += `<td></td>`;
+                            ansCells += `<td></td>`;
+                            ptCells += `<td></td>`;
+                        }
+                    }
+
+                    blocksHtml += `
+                        <div class="bg-slate-50 border border-slate-200 rounded-xl px-2 py-1.5 overflow-x-auto">
+                            <table class="w-full table-fixed border-collapse text-center font-mono">
+                                <tbody>
+                                    <tr>
+                                        <th class="w-14 sm:w-16 text-left font-sans text-[10px] sm:text-xs font-bold text-slate-500 whitespace-nowrap pr-1">解答番号</th>
+                                        ${numCells}
+                                    </tr>
+                                    <tr>
+                                        <th class="w-14 sm:w-16 text-left font-sans text-[10px] sm:text-xs font-bold text-blue-700 whitespace-nowrap pr-1">正答番号</th>
+                                        ${ansCells}
+                                    </tr>
+                                    <tr>
+                                        <th class="w-14 sm:w-16 text-left font-sans text-[10px] sm:text-xs font-bold text-slate-600 whitespace-nowrap pr-1">配点点数</th>
+                                        ${ptCells}
+                                    </tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    `;
+                }
+
+                const secEl = document.createElement('div');
+                secEl.className = 'space-y-2';
+                secEl.innerHTML = `
+                    <div class="flex items-center justify-between">
+                        <h3 class="text-sm sm:text-base font-bold text-slate-800 flex items-center gap-1.5">
+                            <span class="w-1.5 h-4 bg-blue-600 rounded-full inline-block"></span>
+                            問題${sec.sectionNum}
+                            <span class="text-xs font-semibold text-slate-500">（解答番号 ${sec.startIdx + 1}〜${sec.endIdx + 1}）</span>
+                        </h3>
+                        <span class="text-xs sm:text-sm font-bold text-blue-700 bg-blue-50 px-2.5 py-0.5 rounded-lg">${sec.maxScore}点</span>
+                    </div>
+                    <div class="space-y-1.5">${blocksHtml}</div>
+                `;
+                container.appendChild(secEl);
+            });
+        }
+
+        /**
+         * 確認画面の「スタート」ボタン押下処理（予約待機 or 即開始）
+         */
+        function handleStartButtonClick() {
+            if (appState.delayMinutes > 0) {
+                startWaitingCountdown(appState.delayMinutes * 60);
+            } else {
+                startTest();
+            }
+        }
+
+        /**
+         * 1.8. 予約開始カウントダウン待機処理
+         */
+        function startWaitingCountdown(totalDelaySeconds) {
+            clearInterval(waitingSession.interval);
+            const now = Date.now();
+            waitingSession.targetTime = now + (totalDelaySeconds * 1000);
+
+            const targetDate = new Date(waitingSession.targetTime);
+            const targetStr = `${String(targetDate.getHours()).padStart(2, '0')}:${String(targetDate.getMinutes()).padStart(2, '0')}:${String(targetDate.getSeconds()).padStart(2, '0')}`;
+            document.getElementById('waiting-test-title').textContent = appState.title || 'マークシートテスト';
+            document.getElementById('waiting-target-time').textContent = targetStr;
+
+            switchView('view-waiting');
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+
+            const updateWaitingUI = () => {
+                const remainMs = waitingSession.targetTime - Date.now();
+                if (remainMs <= 0) {
+                    clearInterval(waitingSession.interval);
+                    waitingSession.interval = null;
+                    document.getElementById('waiting-countdown').textContent = '00:00';
+                    startTest();
+                    return;
+                }
+                const remainSec = Math.ceil(remainMs / 1000);
+                document.getElementById('waiting-countdown').textContent = formatSecondsMMSS(remainSec);
+            };
+
+            updateWaitingUI();
+            waitingSession.interval = setInterval(updateWaitingUI, 250);
+        }
+
+        function cancelWaiting() {
+            clearInterval(waitingSession.interval);
+            waitingSession.interval = null;
+            switchView('view-confirm');
+        }
+
+        function startTestNowFromWaiting() {
+            clearInterval(waitingSession.interval);
+            waitingSession.interval = null;
+            startTest();
+        }
+
+        /**
+         * 2. テスト開始・解答モードロジック
+         */
+        function startTest() {
+            clearInterval(waitingSession.interval);
+            waitingSession.interval = null;
+
+            // セッション初期化
+            testSession = {
+                userAnswers: new Array(appState.questions.length).fill(''),
+                focusedIndex: 0,
+                isKeyboardActive: false,
+                timerInterval: null,
+                remainingSeconds: (appState.minutes * 60) + appState.seconds,
+                elapsedSeconds: 0,
+                isFinished: false,
+                lastSummaryText: ''
+            };
+
+            switchView('view-test');
+            document.getElementById('active-test-title').textContent = appState.title || 'マークシートテスト';
+            document.getElementById('total-test-questions').textContent = appState.questions.length;
+
+            renderAnswerSheet();
+            updateRowHighlight(0);
+            updateTestProgress();
+
+            // 制限時間0秒のケース
+            if (appState.timeLimitMode === 'limited' && testSession.remainingSeconds <= 0) {
+                updateTimerDisplay();
+                setTimeout(() => finishTest('timeout'), 150);
+                return;
+            }
+
+            startTimer();
+        }
+
+        /**
+         * マークシート形式の解答行を描画：(1) ⓪①②③④⑤⑥⑦⑧⑨（大問区切りヘッダー付き）
+         */
+        function renderAnswerSheet() {
+            const list = document.getElementById('answer-sheet-list');
+            list.innerHTML = '';
+
+            let lastSectionNum = 0;
+
+            appState.questions.forEach((q, idx) => {
+                // 問題が複数ある場合、各問題の先頭に区切りヘッダーを挿入
+                if (appState.sections.length > 1 && q.sectionNum !== lastSectionNum) {
+                    const sec = appState.sections.find(s => s.sectionNum === q.sectionNum);
+                    const secHeader = document.createElement('div');
+                    secHeader.className = 'px-3.5 py-2 bg-slate-100 text-slate-700 text-xs font-bold flex items-center justify-between';
+                    secHeader.innerHTML = `
+                        <span>問題${sec.sectionNum}（解答番号 ${sec.startIdx + 1}〜${sec.endIdx + 1}）</span>
+                        <span class="text-slate-500">${sec.maxScore}点</span>
+                    `;
+                    list.appendChild(secHeader);
+                    lastSectionNum = q.sectionNum;
+                }
+
+                const row = document.createElement('div');
+                row.id = `q-row-${idx}`;
+                row.className = 'px-2.5 sm:px-4 py-2 sm:py-2.5 flex items-center gap-2 sm:gap-3 transition-colors';
+
+                // 0〜9の丸ボタンを生成
+                let buttonsHtml = '';
+                for (let d = 0; d <= 9; d++) {
+                    buttonsHtml += `
+                        <button type="button" id="ans-btn-${idx}-${d}"
+                            onclick="toggleAnswerDigit(${idx}, '${d}')"
+                            class="w-full aspect-square max-w-[36px] mx-auto rounded-full border border-slate-300 bg-white text-slate-600 hover:border-blue-400 hover:bg-blue-50 active:scale-95 font-mono font-bold text-xs sm:text-sm flex items-center justify-center transition">
+                            ${d}
+                        </button>
+                    `;
+                }
+
+                row.innerHTML = `
+                    <button type="button" id="q-num-btn-${idx}"
+                        onclick="activateKeyboardFor(${idx})"
+                        title="タップしてキーボード入力・取り消し"
+                        class="shrink-0 w-10 sm:w-12 py-1.5 rounded-lg text-center font-mono font-bold text-xs sm:text-sm text-slate-700 bg-slate-100 hover:bg-blue-100 hover:text-blue-700 active:scale-95 transition">
+                        (${idx + 1})
+                    </button>
+                    <div class="flex-grow grid grid-cols-10 gap-1 sm:gap-1.5 items-center">
+                        ${buttonsHtml}
+                    </div>
+                `;
+                list.appendChild(row);
+            });
+        }
+
+        /**
+         * 丸数字の直接タッチ：選択（既に選択中なら再タッチで取り消し）
+         */
+        function toggleAnswerDigit(index, digit) {
+            const current = testSession.userAnswers[index];
+            const nextVal = (current === digit) ? '' : digit;
+            setAnswerDigit(index, nextVal);
+            updateRowHighlight(index);
+        }
+
+        /**
+         * 問題番号のタッチ：Gboard等の数字キーボードを起動し、その行をアクティブ化
+         */
+        function activateKeyboardFor(index) {
+            testSession.focusedIndex = index;
+            testSession.isKeyboardActive = true;
+            updateRowHighlight(index);
+
+            const badge = document.getElementById('keyboard-mode-badge');
+            document.getElementById('focused-q-num').textContent = index + 1;
+            badge.classList.remove('hidden');
+
+            const bridge = document.getElementById('keyboard-bridge');
+            // Android Gboard等でBackspaceを確実に検知するため、常に1文字セットしておく
+            syncKeyboardBridgeValue();
+            bridge.focus({ preventScroll: true });
+            bridge.setSelectionRange(bridge.value.length, bridge.value.length);
+
+            // 対象行が見えるようにスムーズスクロール
+            const row = document.getElementById(`q-row-${index}`);
+            if (row) {
+                row.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            }
+        }
+
+        function syncKeyboardBridgeValue() {
+            const bridge = document.getElementById('keyboard-bridge');
+            const currentAns = testSession.userAnswers[testSession.focusedIndex];
+            // 値があればその数字、未解答ならスペース1文字を置く（Backspace検知用）
+            bridge.value = currentAns !== '' ? currentAns : ' ';
+        }
+
+        function handleKeyboardBridgeBlur() {
+            testSession.isKeyboardActive = false;
+            document.getElementById('keyboard-mode-badge').classList.add('hidden');
+        }
+
+        /**
+         * スマホの3×3数字キーボード（Gboard等）およびPCキーボードからの入力処理
+         */
+        function handleKeyboardBridgeInput(e) {
+            if (testSession.isFinished) return;
+            const bridge = e.target;
+            const rawVal = bridge.value;
+            const idx = testSession.focusedIndex;
+
+            // 文字が消された（Backspace押下）場合
+            if (rawVal.length === 0) {
+                if (testSession.userAnswers[idx] !== '') {
+                    // 現在の問題の解答を取り消す
+                    setAnswerDigit(idx, '');
+                } else if (idx > 0) {
+                    // 既に未解答なら前の問題に戻る
+                    testSession.focusedIndex = idx - 1;
+                    updateRowHighlight(testSession.focusedIndex);
+                    document.getElementById('focused-q-num').textContent = testSession.focusedIndex + 1;
+                }
+                syncKeyboardBridgeValue();
+                return;
+            }
+
+            // 数字が入力された場合（末尾の数字を採用）
+            const digits = extractDigits(rawVal);
+            if (digits.length > 0) {
+                const enteredDigit = digits.slice(-1);
+                setAnswerDigit(idx, enteredDigit);
+
+                // 次の問題へ自動移動
+                if (idx + 1 < appState.questions.length) {
+                    testSession.focusedIndex = idx + 1;
+                    updateRowHighlight(testSession.focusedIndex);
+                    document.getElementById('focused-q-num').textContent = testSession.focusedIndex + 1;
+                    const nextRow = document.getElementById(`q-row-${testSession.focusedIndex}`);
+                    if (nextRow) {
+                        nextRow.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+                    }
+                }
+            }
+            syncKeyboardBridgeValue();
+        }
+
+        function handleKeyboardBridgeKeyDown(e) {
+            if (testSession.isFinished) return;
+            const idx = testSession.focusedIndex;
+
+            if (e.key === 'ArrowDown' || e.key === 'Enter') {
+                e.preventDefault();
+                if (idx + 1 < appState.questions.length) {
+                    activateKeyboardFor(idx + 1);
+                }
+            } else if (e.key === 'ArrowUp') {
+                e.preventDefault();
+                if (idx - 1 >= 0) {
+                    activateKeyboardFor(idx - 1);
+                }
+            }
+        }
+
+        /**
+         * PC利用時：問題番号をクリックしていなくてもキーボードで直接入力・移動・取消可能にする
+         */
+        function handleGlobalKeyDown(e) {
+            const testView = document.getElementById('view-test');
+            if (testView.classList.contains('hidden') || testSession.isFinished) return;
+            // keyboard-bridgeにフォーカスがある場合はそちらのイベントで処理
+            if (document.activeElement && document.activeElement.id === 'keyboard-bridge') return;
+
+            const idx = testSession.focusedIndex;
+
+            if (/^[0-9]$/.test(e.key)) {
+                e.preventDefault();
+                setAnswerDigit(idx, e.key);
+                if (idx + 1 < appState.questions.length) {
+                    testSession.focusedIndex = idx + 1;
+                    updateRowHighlight(testSession.focusedIndex);
+                }
+            } else if (e.key === 'Backspace' || e.key === 'Delete') {
+                e.preventDefault();
+                if (testSession.userAnswers[idx] !== '') {
+                    setAnswerDigit(idx, '');
+                } else if (idx > 0) {
+                    testSession.focusedIndex = idx - 1;
+                    updateRowHighlight(testSession.focusedIndex);
+                }
+            } else if (e.key === 'ArrowDown' || e.key === 'Enter') {
+                e.preventDefault();
+                if (idx + 1 < appState.questions.length) {
+                    testSession.focusedIndex = idx + 1;
+                    updateRowHighlight(testSession.focusedIndex);
+                }
+            } else if (e.key === 'ArrowUp') {
+                e.preventDefault();
+                if (idx - 1 >= 0) {
+                    testSession.focusedIndex = idx - 1;
+                    updateRowHighlight(testSession.focusedIndex);
+                }
+            }
+        }
+
+        /**
+         * 指定問題の解答を更新し、丸ボタンの塗りつぶし状態を反映
+         */
+        function setAnswerDigit(index, digit) {
+            testSession.userAnswers[index] = digit;
+
+            for (let d = 0; d <= 9; d++) {
+                const btn = document.getElementById(`ans-btn-${index}-${d}`);
+                if (!btn) continue;
+                if (String(d) === digit) {
+                    // マーク済み（黒丸塗りつぶし ❸ スタイル）
+                    btn.className = 'w-full aspect-square max-w-[36px] mx-auto rounded-full border-2 border-slate-900 bg-slate-900 text-white shadow-sm scale-105 font-mono font-bold text-xs sm:text-sm flex items-center justify-center transition';
+                } else {
+                    // 未マーク（白丸 ⓪ スタイル）
+                    btn.className = 'w-full aspect-square max-w-[36px] mx-auto rounded-full border border-slate-300 bg-white text-slate-600 hover:border-blue-400 hover:bg-blue-50 active:scale-95 font-mono font-bold text-xs sm:text-sm flex items-center justify-center transition';
+                }
+            }
+            updateTestProgress();
+        }
+
+        /**
+         * 現在フォーカス中の問題行をハイライト
+         */
+        function updateRowHighlight(activeIndex) {
+            appState.questions.forEach((_, i) => {
+                const row = document.getElementById(`q-row-${i}`);
+                const numBtn = document.getElementById(`q-num-btn-${i}`);
+                if (!row || !numBtn) return;
+
+                if (i === activeIndex) {
+                    row.classList.add('bg-blue-50/70');
+                    numBtn.classList.remove('bg-slate-100', 'text-slate-700');
+                    numBtn.classList.add('bg-blue-600', 'text-white', 'shadow-xs');
+                } else {
+                    row.classList.remove('bg-blue-50/70');
+                    numBtn.classList.remove('bg-blue-600', 'text-white', 'shadow-xs');
+                    numBtn.classList.add('bg-slate-100', 'text-slate-700');
+                }
+            });
+        }
+
+        function updateTestProgress() {
+            const answered = testSession.userAnswers.filter(a => a !== '').length;
+            const total = appState.questions.length;
+            document.getElementById('answered-count').textContent = answered;
+            const pct = total > 0 ? Math.round((answered / total) * 100) : 0;
+            document.getElementById('test-progress-bar').style.width = `${pct}%`;
+        }
+
+        /**
+         * タイマー制御
+         */
+        function startTimer() {
+            updateTimerDisplay();
+            testSession.timerInterval = setInterval(() => {
+                if (testSession.isFinished) return;
+
+                testSession.elapsedSeconds++;
+
+                if (appState.timeLimitMode === 'limited') {
+                    testSession.remainingSeconds--;
+                    updateTimerDisplay();
+
+                    if (testSession.remainingSeconds <= 0) {
+                        finishTest('timeout');
+                    }
+                } else {
+                    updateTimerDisplay();
+                }
+            }, 1000);
+        }
+
+        function updateTimerDisplay() {
+            const labelEl = document.getElementById('timer-label');
+            const displayEl = document.getElementById('timer-display');
+            const timerBox = document.getElementById('timer-box');
+
+            if (appState.timeLimitMode === 'limited') {
+                labelEl.textContent = '残り時間';
+                const secs = Math.max(0, testSession.remainingSeconds);
+                displayEl.textContent = formatSecondsMMSS(secs);
+
+                if (secs <= 10) {
+                    timerBox.classList.remove('bg-slate-900');
+                    timerBox.classList.add('bg-red-600');
+                } else {
+                    timerBox.classList.remove('bg-red-600');
+                    timerBox.classList.add('bg-slate-900');
+                }
+            } else {
+                labelEl.textContent = '経過時間';
+                displayEl.textContent = formatSecondsMMSS(testSession.elapsedSeconds);
+                timerBox.classList.remove('bg-red-600');
+                timerBox.classList.add('bg-slate-900');
+            }
+        }
+
+        function formatSecondsMMSS(totalSeconds) {
+            const m = Math.floor(totalSeconds / 60);
+            const s = totalSeconds % 60;
+            return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+        }
+
+        function formatSecondsJapanese(totalSeconds) {
+            const m = Math.floor(totalSeconds / 60);
+            const s = totalSeconds % 60;
+            return m > 0 ? `${m}分${String(s).padStart(2, '0')}秒` : `${s}秒`;
+        }
+
+        function confirmAbortTest() {
+            showConfirm('テストの中断', '採点せずに設定画面へ戻りますか？', () => {
+                clearInterval(testSession.timerInterval);
+                testSession.isFinished = true;
+                switchView('view-settings');
+            });
+        }
+
+        /**
+         * 3. 採点・結果表示ロジック（スクショ1枚完結）
+         */
+        function finishTest(reason) {
+            if (testSession.isFinished) return;
+            testSession.isFinished = true;
+            clearInterval(testSession.timerInterval);
+
+            // キーボードが開いていれば閉じる
+            const bridge = document.getElementById('keyboard-bridge');
+            if (bridge) bridge.blur();
+
+            let score = 0;
+            let maxScore = 0;
+            let correctCount = 0;
+
+            // 大問ごとの集計マップを初期化
+            const sectionResults = appState.sections.map(sec => ({
+                sectionNum: sec.sectionNum,
+                startNum: sec.startIdx + 1,
+                endNum: sec.endIdx + 1,
+                score: 0,
+                maxScore: sec.maxScore,
+                correctCount: 0,
+                totalCount: sec.endIdx - sec.startIdx + 1
+            }));
+
+            const resultsTbody = document.getElementById('results-tbody');
+            resultsTbody.innerHTML = '';
+
+            let lastSectionNum = 0;
+
+            appState.questions.forEach((q, idx) => {
+                const pts = q.points;
+                maxScore += pts;
+                const userAns = testSession.userAnswers[idx];
+                const isCorrect = (userAns !== '' && userAns === q.answer);
+
+                const secRes = sectionResults.find(s => s.sectionNum === q.sectionNum);
+                if (isCorrect) {
+                    score += pts;
+                    correctCount++;
+                    if (secRes) {
+                        secRes.score += pts;
+                        secRes.correctCount++;
+                    }
+                }
+
+                // 問題が切り替わったタイミングでコンパクトな見出し行を挿入
+                if (q.sectionNum !== lastSectionNum) {
+                    if (appState.sections.length > 1) {
+                        const secHeaderTr = document.createElement('tr');
+                        secHeaderTr.className = 'bg-slate-100/90';
+                        secHeaderTr.innerHTML = `
+                            <td colspan="5" class="py-1 px-2 text-left text-[11px] font-bold text-slate-600">
+                                問題${q.sectionNum}
+                            </td>
+                        `;
+                        resultsTbody.appendChild(secHeaderTr);
+                    }
+                    lastSectionNum = q.sectionNum;
+                }
+
+                const dispAns = userAns === '' ? '-' : userAns;
+                const mark = isCorrect ? '○' : '✕';
+                const earned = isCorrect ? pts : 0;
+
+                // コンパクトな詳細テーブル行（5列構成）
+                const tr = document.createElement('tr');
+                tr.className = isCorrect ? 'bg-emerald-50/25' : 'bg-red-50/35';
+                tr.innerHTML = `
+                    <td class="py-1.5 px-1.5 font-mono font-bold text-slate-600">(${idx + 1})</td>
+                    <td class="py-1.5 px-1.5 font-mono font-bold text-sm ${isCorrect ? 'text-emerald-700' : 'text-red-600'}">
+                        ${dispAns}
+                    </td>
+                    <td class="py-1.5 px-1.5 font-mono font-bold text-sm text-slate-800">${q.answer}</td>
+                    <td class="py-1.5 px-1.5 font-bold ${isCorrect ? 'text-emerald-600' : 'text-red-500'}">
+                        ${mark}
+                    </td>
+                    <td class="py-1.5 px-2 text-right font-mono text-[11px]">
+                        <strong class="${isCorrect ? 'text-emerald-700' : 'text-slate-400'}">${earned}</strong><span class="text-slate-400">/${pts}</span>
+                    </td>
+                `;
+                resultsTbody.appendChild(tr);
+            });
+
+            // 問題ごとの点数カードを描画
+            const sectionScoresContainer = document.getElementById('result-section-scores');
+            sectionScoresContainer.innerHTML = '';
+
+            sectionResults.forEach(sec => {
+                const card = document.createElement('div');
+                card.className = 'bg-slate-50 border border-slate-200 rounded-xl p-3 flex flex-col justify-between';
+                card.innerHTML = `
+                    <div class="flex items-center justify-between text-xs text-slate-500 mb-1">
+                        <span class="font-bold text-slate-700">問題${sec.sectionNum}</span>
+                        <span class="font-mono text-[11px]">(${sec.startNum}〜${sec.endNum})</span>
+                    </div>
+                    <div class="flex items-baseline justify-between">
+                        <div>
+                            <strong class="text-xl font-extrabold text-slate-900">${sec.score}</strong>
+                            <span class="text-xs font-semibold text-slate-500">/ ${sec.maxScore}点</span>
+                        </div>
+                        <span class="text-[11px] font-medium text-slate-400">${sec.correctCount}/${sec.totalCount}問</span>
+                    </div>
+                `;
+                sectionScoresContainer.appendChild(card);
+            });
+
+            // 結果ヘッダー情報の更新
+            const reasonBadge = document.getElementById('result-reason-badge');
+            if (reason === 'timeout') {
+                reasonBadge.textContent = '⏰ 時間終了による自動採点';
+                reasonBadge.className = 'px-2.5 py-0.5 bg-amber-500 text-white rounded-full text-[11px] font-bold';
+            } else {
+                reasonBadge.textContent = '✓ 採点完了';
+                reasonBadge.className = 'px-2.5 py-0.5 bg-white/20 backdrop-blur-xs rounded-full text-[11px] font-semibold';
+            }
+
+            const now = new Date();
+            const dateStr = `${now.getFullYear()}/${String(now.getMonth() + 1).padStart(2, '0')}/${String(now.getDate()).padStart(2, '0')} ${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+            document.getElementById('result-date').textContent = dateStr;
+
+            const titleText = appState.title || 'マークシートテスト';
+            document.getElementById('result-test-title').textContent = titleText;
+            document.getElementById('result-score').textContent = score;
+            document.getElementById('result-max-score').textContent = maxScore;
+
+            const totalQ = appState.questions.length;
+            const accuracy = totalQ > 0 ? ((correctCount / totalQ) * 100).toFixed(1) : '0.0';
+            document.getElementById('result-accuracy').textContent = `${accuracy}%`;
+            document.getElementById('result-correct-count').textContent = correctCount;
+            document.getElementById('result-total-count').textContent = totalQ;
+
+            const elapsedStr = formatSecondsJapanese(testSession.elapsedSeconds);
+            document.getElementById('result-elapsed-time').textContent = elapsedStr;
+
+            // 出力（コピー）用テキストを問題ごと＆10問ごとの「番号 / 解答 / 正解」形式で生成
+            const CHUNK_SIZE = 10;
+            const colWidth = Math.max(2, String(totalQ).length);
+            const sectionTexts = [];
+
+            sectionResults.forEach(sec => {
+                const secBlocks = [];
+                const startIdx = sec.startNum - 1;
+                const endIdx = sec.endNum;
+
+                for (let offset = startIdx; offset < endIdx; offset += CHUNK_SIZE) {
+                    const nums = [];
+                    const uAns = [];
+                    const cAns = [];
+                    const end = Math.min(offset + CHUNK_SIZE, endIdx);
+
+                    for (let i = offset; i < end; i++) {
+                        const rawUserAns = testSession.userAnswers[i];
+                        const dispUserAns = rawUserAns === '' ? '-' : rawUserAns;
+                        nums.push(String(i + 1).padStart(colWidth, ' '));
+                        uAns.push(String(dispUserAns).padStart(colWidth, ' '));
+                        cAns.push(String(appState.questions[i].answer).padStart(colWidth, ' '));
+                    }
+
+                    secBlocks.push([
+                        `番号: ${nums.join(' ')}`,
+                        `解答: ${uAns.join(' ')}`,
+                        `正解: ${cAns.join(' ')}`
+                    ].join('\n'));
+                }
+
+                sectionTexts.push([
+                    `問題${sec.sectionNum}: ${sec.score}/${sec.maxScore}点 (${sec.correctCount}/${sec.totalCount}問)`,
+                    secBlocks.join('\n\n')
+                ].join('\n'));
+            });
+
+            testSession.lastSummaryText = [
+                `${titleText} (${dateStr})`,
+                `点数: ${score}/${maxScore}点 | 正答率: ${accuracy}% (${correctCount}/${totalQ}問)`,
+                '',
+                sectionTexts.join('\n\n')
+            ].join('\n');
+
+            switchView('view-results');
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+        }
+
+        /**
+         * 結果テキストのクリップボードコピー（iFrame対応のためexecCommandを使用）
+         */
+        function copyResultSummary() {
+            if (!testSession.lastSummaryText) return;
+            const textarea = document.createElement('textarea');
+            textarea.value = testSession.lastSummaryText;
+            textarea.style.position = 'fixed';
+            textarea.style.opacity = '0';
+            document.body.appendChild(textarea);
+            textarea.select();
+            try {
+                document.execCommand('copy');
+                showToast('結果を出力（コピー）しました', 'success');
+            } catch {
+                showToast('コピーに失敗しました', 'error');
+            }
+            document.body.removeChild(textarea);
+        }
+
+        function retryTest() {
+            goToConfirmView();
+        }
+
+        function backToSettings() {
+            clearInterval(waitingSession.interval);
+            waitingSession.interval = null;
+            switchView('view-settings');
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+        }
+
+        function switchView(viewId) {
+            ['view-settings', 'view-confirm', 'view-waiting', 'view-test', 'view-results'].forEach(id => {
+                document.getElementById(id).classList.add('hidden');
+            });
+            document.getElementById(viewId).classList.remove('hidden');
+        }
+    </script>
+</body>
+</html>
